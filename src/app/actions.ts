@@ -4,8 +4,8 @@ import fs from "fs";
 import path from "path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getStore, saveStore, addAudit, getProduct, activatePlan, type Video } from "@/lib/store";
-import { login as doLogin, logout as doLogout, requireUser } from "@/lib/auth";
+import { getStore, saveStore, addAudit, getProduct, activatePlan, hashPassword, verifyPassword, type Video } from "@/lib/store";
+import { login as doLogin, logout as doLogout, requireUser, getSessionUser } from "@/lib/auth";
 import { parseShopeeUrl } from "@/lib/shopee";
 import { generateContent } from "@/lib/generator";
 import { renderVideo } from "@/lib/video";
@@ -22,6 +22,28 @@ export async function loginAction(_prev: { error?: string } | null, form: FormDa
 export async function logoutAction() {
   await doLogout();
   redirect("/login");
+}
+
+export async function changePasswordAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return { error: "Sesi login sudah habis. Silakan login ulang dulu, lalu coba lagi." };
+  const currentPassword = String(form.get("currentPassword") || "");
+  const newPassword = String(form.get("newPassword") || "");
+  const confirmPassword = String(form.get("confirmPassword") || "");
+  if (!currentPassword) return { error: "Kata sandi saat ini wajib diisi." };
+  if (newPassword.length < 8) return { error: "Kata sandi baru minimal 8 karakter." };
+  if (newPassword !== confirmPassword) return { error: "Ulangan kata sandi baru tidak sama. Periksa lagi, lalu coba simpan." };
+  const s = await getStore();
+  const user = s.users.find((u) => u.id === sessionUser.id && u.active);
+  if (!user) return { error: "Akun tidak ditemukan. Silakan login ulang dulu." };
+  if (!verifyPassword(currentPassword, user.passwordHash)) {
+    return { error: "Kata sandi saat ini salah. Periksa lagi, lalu coba simpan." };
+  }
+  user.passwordHash = hashPassword(newPassword);
+  addAudit(s, user.id, "kata_sandi_ganti", "Kata sandi akun diganti dari halaman Pengaturan.");
+  await saveStore(s);
+  revalidatePath("/pengaturan");
+  return { ok: "Kata sandi berhasil diganti. Mulai sekarang login pakai kata sandi yang baru." };
 }
 
 export async function addProductAction(_prev: { error?: string; ok?: string } | null, form: FormData) {

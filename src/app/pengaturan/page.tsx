@@ -1,7 +1,7 @@
 export const instant = false;
 import { requireUser } from "@/lib/auth";
 import { getStore } from "@/lib/store";
-import { saveMayarAction } from "@/app/actions";
+import { saveMayarAction, changePasswordAction } from "@/app/actions";
 import ActionForm from "@/components/ActionForm";
 import { Card, PageTitle, inputCls, labelCls } from "@/components/ui";
 import { envStatus } from "@/lib/env-status";
@@ -14,7 +14,25 @@ export default async function PengaturanPage() {
 
   return (
     <div>
-      <PageTitle title="Pengaturan" sub="Link Mayar fallback dan status konfigurasi (kunci tidak pernah ditampilkan nilainya)." />
+      <PageTitle title="Pengaturan" sub="Ganti kata sandi, link Mayar fallback, dan status konfigurasi (kunci tidak pernah ditampilkan nilainya)." />
+      <Card className="mb-4">
+        <h2 className="mb-3 text-lg font-bold">Ganti Kata Sandi</h2>
+        <ActionForm action={changePasswordAction} submitLabel="Simpan">
+          <div>
+            <label htmlFor="currentPassword" className={labelCls}>Kata sandi saat ini</label>
+            <input id="currentPassword" name="currentPassword" type="password" required autoComplete="current-password" className={inputCls} placeholder="Kata sandi yang sekarang dipakai login" />
+          </div>
+          <div>
+            <label htmlFor="newPassword" className={labelCls}>Kata sandi baru</label>
+            <input id="newPassword" name="newPassword" type="password" required minLength={8} autoComplete="new-password" className={inputCls} placeholder="Minimal 8 karakter" />
+            <p className="mt-1 text-xs text-slate-500">Minimal 8 karakter. Pakai yang mudah Amir ingat, tapi sulit ditebak orang lain.</p>
+          </div>
+          <div>
+            <label htmlFor="confirmPassword" className={labelCls}>Ulangi kata sandi baru</label>
+            <input id="confirmPassword" name="confirmPassword" type="password" required minLength={8} autoComplete="new-password" className={inputCls} placeholder="Ketik ulang kata sandi baru" />
+          </div>
+        </ActionForm>
+      </Card>
       <Card className="mb-4">
         <h2 className="mb-3 text-lg font-bold">Fallback pembayaran — Mayar</h2>
         <ActionForm action={saveMayarAction} submitLabel="Simpan link Mayar">
