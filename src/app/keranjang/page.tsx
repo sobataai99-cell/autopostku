@@ -8,7 +8,7 @@ import { Card, PageTitle, inputCls, labelCls, Money } from "@/components/ui";
 
 export default async function KeranjangPage() {
   await requireUser();
-  const s = getStore();
+  const s = await getStore();
   const shopeeOptions = s.products.filter((p) => p.shopeeItemId);
   const tiktokOptions = s.products.filter((p) => p.tiktokProductId);
 

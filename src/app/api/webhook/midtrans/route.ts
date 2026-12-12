@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (!orderId || !verifyMidtransSignature(orderId, statusCode, grossAmount, signatureKey)) {
     return NextResponse.json({ error: "Signature tidak valid." }, { status: 401 });
   }
-  const s = getStore();
+  const s = await getStore();
   const pay = s.payments.find((p) => p.orderId === orderId);
   if (!pay) return NextResponse.json({ error: "Order tidak ditemukan." }, { status: 404 });
   pay.rawNotification = JSON.stringify(body).slice(0, 4000);
@@ -54,6 +54,6 @@ export async function POST(req: Request) {
   } else {
     pay.status = "menunggu";
   }
-  saveStore(s);
+  await saveStore(s);
   return NextResponse.json({ ok: true });
 }

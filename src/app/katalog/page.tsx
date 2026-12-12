@@ -15,7 +15,7 @@ export default async function KatalogPage({ searchParams }: { searchParams: Prom
   const q = (sp.q || "").trim().toLowerCase();
   const sumber = sp.sumber || "";
   const page = Math.max(1, parseInt(sp.page || "1", 10) || 1);
-  const s = getStore();
+  const s = await getStore();
   const filtered = s.products.filter((p) => {
     if (sumber && p.source !== sumber) return false;
     if (q && !p.name.toLowerCase().includes(q) && !p.shopeeItemId.includes(q)) return false;

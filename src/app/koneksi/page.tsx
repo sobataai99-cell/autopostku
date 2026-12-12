@@ -9,7 +9,7 @@ import { envStatus } from "@/lib/env-status";
 
 export default async function KoneksiPage() {
   await requireUser();
-  const s = getStore();
+  const s = await getStore();
   const env = envStatus();
   const shopeeEnv = env.filter((e) => e.key.startsWith("SHOPEE"));
   const tiktokEnv = env.filter((e) => e.key.startsWith("TIKTOK"));

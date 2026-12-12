@@ -1,4 +1,4 @@
-import { integer, pgTable, serial, text, timestamp, boolean } from "drizzle-orm/pg-core";
+import { integer, jsonb, pgTable, serial, text, timestamp, boolean } from "drizzle-orm/pg-core";
 
 /**
  * AutoPostKu — skema Postgres (Neon, region Singapore), Tahap 1 (self-use).
@@ -174,4 +174,17 @@ export const settings = pgTable("settings", {
   key: text("key").notNull().unique(),
   value: text("value").notNull().default(""),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+/**
+ * Tabel KV runtime: seluruh Store (src/lib/store.ts) disimpan sebagai satu
+ * baris JSONB (id = "main") supaya data persisten di Neon saat live di
+ * Vercel. Dibuat otomatis oleh getStore/saveStore (CREATE TABLE IF NOT
+ * EXISTS) dan di-seed otomatis kalau barisnya kosong; definisi Drizzle ini
+ * + migrasinya hanya supaya skema tercatat rapi.
+ */
+export const appStore = pgTable("app_store", {
+  id: text("id").primaryKey(),
+  data: jsonb("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

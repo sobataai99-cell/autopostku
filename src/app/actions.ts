@@ -37,7 +37,7 @@ export async function addProductAction(_prev: { error?: string; ok?: string } | 
   if (productUrl && source === "shopee" && !parsed) {
     return { error: "Link Shopee tidak dikenali. Tempel link panjang (…-i.<shopid>.<itemid> atau /product/<shopid>/<itemid>). Link pendek shope.ee tidak bisa di-parse." };
   }
-  const s = getStore();
+  const s = await getStore();
   const id = s.seq.product++;
   const product = {
     id,
@@ -56,7 +56,7 @@ export async function addProductAction(_prev: { error?: string; ok?: string } | 
   s.products.unshift(product);
   s.basketSettings.unshift({ id: s.seq.basket++, productId: id, shopeeItemId: product.shopeeItemId, tiktokProductId: product.tiktokProductId, active: true });
   addAudit(s, user.id, "produk_tambah", `Produk "${name}" ditambahkan (${source}${parsed ? `, shop ${parsed.shopId} / item ${parsed.itemId}` : ""}).`);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/katalog");
   revalidatePath("/keranjang");
   return { ok: `Produk "${name}" tersimpan${parsed ? ` — Shop ID ${parsed.shopId}, Item ID ${parsed.itemId} ter-parse dari link.` : "."}` };
@@ -65,13 +65,13 @@ export async function addProductAction(_prev: { error?: string; ok?: string } | 
 export async function deleteProductAction(form: FormData) {
   const user = await requireUser();
   const id = Number(form.get("id"));
-  const s = getStore();
+  const s = await getStore();
   const p = s.products.find((x) => x.id === id);
   if (!p) return;
   s.products = s.products.filter((x) => x.id !== id);
   s.basketSettings = s.basketSettings.filter((x) => x.productId !== id);
   addAudit(s, user.id, "produk_hapus", `Produk "${p.name}" dihapus.`);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/katalog");
   revalidatePath("/keranjang");
 }
@@ -81,7 +81,7 @@ export async function saveBasketAction(_prev: { error?: string; ok?: string } | 
   const productId = Number(form.get("productId"));
   const shopeeItemId = String(form.get("shopeeItemId") || "").trim();
   const tiktokProductId = String(form.get("tiktokProductId") || "").trim();
-  const s = getStore();
+  const s = await getStore();
   const p = s.products.find((x) => x.id === productId);
   if (!p) return { error: "Produk tidak ditemukan." };
   let b = s.basketSettings.find((x) => x.productId === productId);
@@ -93,7 +93,7 @@ export async function saveBasketAction(_prev: { error?: string; ok?: string } | 
     b.tiktokProductId = tiktokProductId;
   }
   addAudit(s, user.id, "keranjang_simpan", `Keranjang "${p.name}": Oranye=${shopeeItemId || "—"}, Kuning=${tiktokProductId || "—"}.`);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/keranjang");
   return { ok: `Keranjang "${p.name}" tersimpan.` };
 }
@@ -104,7 +104,7 @@ export async function saveAccountAction(_prev: { error?: string; ok?: string } |
   const accountId = String(form.get("accountId") || "").trim();
   const shopId = String(form.get("shopId") || "").trim();
   const affiliateId = String(form.get("affiliateId") || "").trim();
-  const s = getStore();
+  const s = await getStore();
   const a = s.connectedAccounts.find((x) => x.platform === platform);
   if (!a) return { error: "Platform tidak dikenal." };
   a.accountId = accountId;
@@ -113,7 +113,7 @@ export async function saveAccountAction(_prev: { error?: string; ok?: string } |
   a.status = accountId || shopId || affiliateId ? "manual" : "belum_terhubung";
   a.note = "ID disimpan manual. OAuth resmi belum tersambung — posting otomatis penuh menunggu koneksi API resmi.";
   addAudit(s, user.id, "akun_simpan", `${platform}: ID manual disimpan (${accountId || shopId || affiliateId || "kosong"}). Status tetap MANUAL, bukan terhubung API.`);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/koneksi");
   return { ok: `Data ${platform} tersimpan sebagai ID manual. Ini BUKAN koneksi API resmi.` };
 }
@@ -132,8 +132,8 @@ async function savePhoto(file: File | null, tag: string): Promise<string | null>
 }
 
 async function createOneVideo(userId: number, productId: number, date: string, slot: Slot, photoFile: File | null): Promise<{ ok: boolean; message: string; videoId?: number }> {
-  const s = getStore();
-  const product = getProduct(productId);
+  const s = await getStore();
+  const product = await getProduct(productId);
   if (!product) return { ok: false, message: "Produk tidak ditemukan." };
   if (!product.active) return { ok: false, message: "Produk tidak aktif." };
   if (s.credits.balance < 1) return { ok: false, message: "Kredit habis. Aktifkan paket dulu di Pembayaran." };
@@ -169,9 +169,9 @@ async function createOneVideo(userId: number, productId: number, date: string, s
     filePath: "", width: 0, height: 0, durationSec: 0, qcResult: "{}", status: "draft", renderNote: "", createdAt: new Date().toISOString(),
   };
   s.videos.unshift(video);
-  saveStore(s);
+  await saveStore(s);
   const rendered = await renderVideo({ videoId: id, photoPath, productName: product.name, hook: gen.hook });
-  const s2 = getStore();
+  const s2 = await getStore();
   const v = s2.videos.find((x) => x.id === id);
   if (!v) return { ok: false, message: "Video hilang setelah dibuat." };
   if (rendered.ok) {
@@ -184,13 +184,13 @@ async function createOneVideo(userId: number, productId: number, date: string, s
     v.renderNote = rendered.note;
     s2.credits.balance -= 1;
     addAudit(s2, userId, "video_buat", `Video #${id} "${product.name}" slot ${slot} ${date} siap (1080x1920, 10 dtk). Kredit -1, sisa ${s2.credits.balance}.`);
-    saveStore(s2);
+    await saveStore(s2);
     return { ok: true, message: `Video #${id} siap — ${rendered.note}`, videoId: id };
   }
   v.status = "gagal";
   v.renderNote = rendered.note;
   addAudit(s2, userId, "video_gagal", `Video #${id} "${product.name}" gagal render: ${rendered.note}`);
-  saveStore(s2);
+  await saveStore(s2);
   return { ok: false, message: rendered.note };
 }
 
@@ -218,7 +218,7 @@ export async function autoScheduleTodayAction(_prev: { error?: string; ok?: stri
       results.push(`${slot}: gagal — ${r.message}`);
       continue;
     }
-    const s = getStore();
+    const s = await getStore();
     for (const platform of ["shopee", "tiktok"] as const) {
       s.schedules.push({
         id: s.seq.schedule++,
@@ -232,7 +232,7 @@ export async function autoScheduleTodayAction(_prev: { error?: string; ok?: stri
       });
     }
     addAudit(s, user.id, "jadwal_buat", `Video #${r.videoId} dijadwalkan ${date} ${slot} (Shopee + TikTok).`);
-    saveStore(s);
+    await saveStore(s);
     results.push(`${slot}: video #${r.videoId} terjadwal (Shopee + TikTok).`);
   }
   revalidatePath("/jadwal");
@@ -244,7 +244,7 @@ export async function autoScheduleTodayAction(_prev: { error?: string; ok?: stri
 export async function markPostedAction(form: FormData) {
   const user = await requireUser();
   const id = Number(form.get("id"));
-  const s = getStore();
+  const s = await getStore();
   const sch = s.schedules.find((x) => x.id === id);
   if (!sch) return;
   sch.status = "tayang";
@@ -253,7 +253,7 @@ export async function markPostedAction(form: FormData) {
   const v = s.videos.find((x) => x.id === sch.videoId);
   if (v) v.status = "tayang";
   addAudit(s, user.id, "jadwal_tayang", `Jadwal #${id} (${sch.platform} ${sch.date} ${sch.slot}) ditandai sudah tayang.`);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/jadwal");
   revalidatePath("/");
 }
@@ -265,13 +265,13 @@ export async function createPaymentAction(plan: PlanId): Promise<{ ok: boolean; 
   }
   const p = PLANS[plan];
   if (plan === "trial") return { ok: false, error: "Trial gratis — tidak perlu bayar. Trial sudah aktif sejak akun dibuat." };
-  const s = getStore();
+  const s = await getStore();
   const orderId = nextOrderId(s.seq.payment);
   const snap = await createSnapTransaction(orderId, p.price, p.label);
   if (!snap.ok) return { ok: false, error: snap.error };
   s.payments.unshift({ id: s.seq.payment++, userId: user.id, method: "midtrans", orderId, plan, amount: p.price, status: "menunggu", payUrl: snap.redirectUrl ?? "", rawNotification: "", createdAt: new Date().toISOString(), paidAt: null });
   addAudit(s, user.id, "bayar_buat", `Order ${orderId} (${p.label}, Rp${p.price.toLocaleString("id-ID")}) dibuat via Midtrans Snap.`);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/pembayaran");
   return { ok: true, redirectUrl: snap.redirectUrl };
 }
@@ -280,10 +280,10 @@ export async function saveMayarAction(_prev: { error?: string; ok?: string } | n
   const user = await requireUser();
   const link = String(form.get("mayarLink") || "").trim();
   if (link && !/^https:\/\//.test(link)) return { error: "Link Mayar harus diawali https://" };
-  const s = getStore();
+  const s = await getStore();
   s.settings.mayar_link = link;
   addAudit(s, user.id, "pengaturan_mayar", link ? "Link Mayar fallback disimpan." : "Link Mayar fallback dikosongkan.");
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/pengaturan");
   revalidatePath("/pembayaran");
   return { ok: "Link Mayar tersimpan." };
@@ -294,9 +294,9 @@ export async function manualActivateAction(form: FormData) {
   // BUKAN jalan pintas: hanya mengaktifkan paket, dicatat di audit log.
   await requireUser();
   const plan = String(form.get("plan") || "reguler") as PlanId;
-  const s = getStore();
+  const s = await getStore();
   activatePlan(s, plan);
-  saveStore(s);
+  await saveStore(s);
   revalidatePath("/pembayaran");
   revalidatePath("/");
 }

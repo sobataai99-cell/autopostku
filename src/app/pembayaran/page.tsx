@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/format";
 
 export default async function PembayaranPage() {
   await requireUser();
-  const s = getStore();
+  const s = await getStore();
   const configured = midtransConfigured();
   const mayar = s.settings.mayar_link || process.env.MAYAR_LINK || "";
   const plans: PlanId[] = ["trial", "reguler", "pro"];

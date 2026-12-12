@@ -1,16 +1,21 @@
 import { randomBytes, scryptSync } from "crypto";
 import fs from "fs";
 import path from "path";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { DEMO_PRODUCTS, PLANS, type PlanId } from "./seed-data";
 
 /**
- * Penyimpanan Tahap 1 (self-use).
+ * Penyimpanan AutoPostKu.
  *
- * Runtime memakai file JSON lokal (data/store.json) — BUKAN Neon — karena
- * proyek Neon memang belum dibuat (sesuai instruksi: jangan buat proyek
- * Neon/Vercel di Tahap 1). Skema Drizzle di src/db/schema.ts + migrasi di
- * drizzle/ + seed Neon di src/db/seed.ts sudah siap untuk saat Neon dibuat;
- * bentuk datanya sama persis dengan tipe di bawah ini.
+ * - Kalau DATABASE_URL ada (live di Vercel): seluruh Store disimpan permanen
+ *   di Neon sebagai satu baris JSONB di tabel KV `app_store` (id = "main").
+ *   Tabel dibuat otomatis (CREATE TABLE IF NOT EXISTS) dan barisnya di-seed
+ *   otomatis kalau masih kosong. Ini wajib di Vercel karena filesystem
+ *   serverless tidak persisten.
+ * - Kalau DATABASE_URL tidak ada (uji lokal): tetap memakai file JSON lokal
+ *   data/store.json seperti sebelumnya.
+ *
+ * Bentuk datanya sama persis dengan tipe Store di bawah ini di kedua mode.
  */
 
 export type User = { id: number; username: string; passwordHash: string; name: string; active: boolean };
@@ -59,12 +64,18 @@ function seedStore(): Store {
   let initial = process.env.SEED_ADMIN_PASSWORD || "";
   if (!initial) {
     initial = randomBytes(9).toString("base64url");
-    fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
-    fs.writeFileSync(
-      path.join(process.cwd(), "data", "initial-password.txt"),
-      `AutoPostKu — kata sandi awal akun amir (dibuat otomatis saat seed pertama).\nSegera ganti setelah login pertama.\n\nUsername: amir\nPassword: ${initial}\n`,
-      "utf8"
-    );
+    try {
+      fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
+      fs.writeFileSync(
+        path.join(process.cwd(), "data", "initial-password.txt"),
+        `AutoPostKu — kata sandi awal akun amir (dibuat otomatis saat seed pertama).\nSegera ganti setelah login pertama.\n\nUsername: amir\nPassword: ${initial}\n`,
+        "utf8"
+      );
+    } catch {
+      // Di Vercel filesystem tidak persisten / bisa gagal tulis. Seed tidak
+      // boleh ikut gagal hanya karena file catatan ini; di live kata sandi
+      // awal harus datang dari env SEED_ADMIN_PASSWORD.
+    }
   }
   const now = new Date();
   const ends = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
@@ -102,19 +113,101 @@ function seedStore(): Store {
   };
 }
 
-export function getStore(): Store {
+const APP_STORE_ID = "main";
+
+// Klien Neon + janji pembuatan tabel di-cache per DATABASE_URL supaya
+// CREATE TABLE tidak dijalankan di setiap baca/tulis dalam satu proses.
+// Di serverless cache ini hanya hidup selama instance hangat; instance
+// dingin berikutnya menjalankan CREATE TABLE IF NOT EXISTS lagi (aman).
+let cachedSql: NeonQueryFunction<false, false> | null = null;
+let cachedUrl = "";
+let ensureTablePromise: Promise<void> | null = null;
+
+function neonSql(): NeonQueryFunction<false, false> | null {
+  const url = process.env.DATABASE_URL;
+  if (!url) return null;
+  if (!cachedSql || cachedUrl !== url) {
+    cachedSql = neon(url);
+    cachedUrl = url;
+    ensureTablePromise = null;
+  }
+  return cachedSql;
+}
+
+async function ensureAppStoreTable(sql: NeonQueryFunction<false, false>): Promise<void> {
+  if (!ensureTablePromise) {
+    ensureTablePromise = (async () => {
+      await sql`
+        CREATE TABLE IF NOT EXISTS app_store (
+          id text PRIMARY KEY,
+          data jsonb NOT NULL,
+          updated_at timestamptz NOT NULL DEFAULT now()
+        )
+      `;
+    })().catch((e) => {
+      // Jangan cache kegagalan: panggilan berikutnya harus mencoba lagi.
+      ensureTablePromise = null;
+      throw e;
+    });
+  }
+  return ensureTablePromise;
+}
+
+function getStoreFromFile(): Store {
   fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
   if (!fs.existsSync(STORE_PATH)) {
     const s = seedStore();
-    saveStore(s);
+    saveStoreToFile(s);
     return s;
   }
   return JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as Store;
 }
 
-export function saveStore(s: Store): void {
+function saveStoreToFile(s: Store): void {
   fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
   fs.writeFileSync(STORE_PATH, JSON.stringify(s, null, 2), "utf8");
+}
+
+export async function getStore(): Promise<Store> {
+  const sql = neonSql();
+  if (!sql) return getStoreFromFile();
+
+  await ensureAppStoreTable(sql);
+  const rows = (await sql`SELECT data FROM app_store WHERE id = ${APP_STORE_ID}`) as { data: Store }[];
+  if (rows.length > 0 && rows[0].data) return rows[0].data;
+
+  // Baris masih kosong: seed otomatis. ON CONFLICT DO NOTHING menjaga dua
+  // instance yang seed bersamaan tidak saling menimpa; yang kalah balapan
+  // membaca ulang baris pemenang.
+  const seeded = seedStore();
+  const inserted = (await sql`
+    INSERT INTO app_store (id, data, updated_at)
+    VALUES (${APP_STORE_ID}, ${JSON.stringify(seeded)}::jsonb, now())
+    ON CONFLICT (id) DO NOTHING
+    RETURNING data
+  `) as { data: Store }[];
+  if (inserted.length > 0) return inserted[0].data;
+
+  const reread = (await sql`SELECT data FROM app_store WHERE id = ${APP_STORE_ID}`) as { data: Store }[];
+  if (reread.length > 0 && reread[0].data) return reread[0].data;
+  return seeded;
+}
+
+export async function saveStore(s: Store): Promise<void> {
+  const sql = neonSql();
+  if (!sql) {
+    saveStoreToFile(s);
+    return;
+  }
+
+  await ensureAppStoreTable(sql);
+  await sql`
+    INSERT INTO app_store (id, data, updated_at)
+    VALUES (${APP_STORE_ID}, ${JSON.stringify(s)}::jsonb, now())
+    ON CONFLICT (id) DO UPDATE
+      SET data = EXCLUDED.data,
+          updated_at = now()
+  `;
 }
 
 function nextId(s: Store, key: string): number {
@@ -128,16 +221,16 @@ export function addAudit(s: Store, userId: number | null, action: string, detail
   s.auditLogs = s.auditLogs.slice(0, 200);
 }
 
-export function getUserByUsername(username: string): User | undefined {
-  return getStore().users.find((u) => u.username === username && u.active);
+export async function getUserByUsername(username: string): Promise<User | undefined> {
+  return (await getStore()).users.find((u) => u.username === username && u.active);
 }
 
-export function getBasketFor(productId: number): BasketSetting | undefined {
-  return getStore().basketSettings.find((b) => b.productId === productId);
+export async function getBasketFor(productId: number): Promise<BasketSetting | undefined> {
+  return (await getStore()).basketSettings.find((b) => b.productId === productId);
 }
 
-export function getProduct(id: number): Product | undefined {
-  return getStore().products.find((p) => p.id === id);
+export async function getProduct(id: number): Promise<Product | undefined> {
+  return (await getStore()).products.find((p) => p.id === id);
 }
 
 export function activatePlan(s: Store, plan: PlanId, orderId?: string): void {

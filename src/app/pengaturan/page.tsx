@@ -9,7 +9,7 @@ import { envStatus } from "@/lib/env-status";
 
 export default async function PengaturanPage() {
   await requireUser();
-  const s = getStore();
+  const s = await getStore();
   const env = envStatus();
 
   return (

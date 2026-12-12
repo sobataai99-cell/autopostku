@@ -10,7 +10,7 @@ import { SLOTS, todayIso } from "@/lib/format";
 export default async function VideoPage() {
   const user = await requireUser();
   void user;
-  const s = getStore();
+  const s = await getStore();
   const products = s.products.filter((p) => p.active);
 
   return (

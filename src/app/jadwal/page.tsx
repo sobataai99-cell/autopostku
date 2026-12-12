@@ -9,7 +9,7 @@ import { SLOTS, formatDate, todayIso } from "@/lib/format";
 
 export default async function JadwalPage() {
   await requireUser();
-  const s = getStore();
+  const s = await getStore();
   const products = s.products.filter((p) => p.active);
   const today = todayIso();
 

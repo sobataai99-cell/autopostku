@@ -9,7 +9,7 @@ import { PLANS } from "@/lib/seed-data";
 
 export default async function DashboardPage() {
   await requireUser();
-  const s = getStore();
+  const s = await getStore();
   const today = todayIso();
   const todaysSchedules = s.schedules.filter((x) => x.date === today);
   const todaysVideos = s.videos.filter((v) => v.date === today);
