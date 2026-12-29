@@ -22,10 +22,16 @@ export type User = { id: number; username: string; passwordHash: string; name: s
 export type ConnectedAccount = { id: number; platform: string; accountId: string; status: string; shopId: string; affiliateId: string; note: string };
 export type Product = { id: number; source: string; name: string; price: number; photoUrl: string; productUrl: string; shopId: string; shopeeItemId: string; tiktokProductId: string; commissionPercent: number; active: boolean; isExample: boolean };
 export type BasketSetting = { id: number; productId: number; shopeeItemId: string; tiktokProductId: string; active: boolean };
-export type Video = { id: number; productId: number; slot: string; date: string; hook: string; script: string; narration: string; caption: string; hashtags: string; contentHash: string; filePath: string; width: number; height: number; durationSec: number; qcResult: string; status: string; renderNote: string; createdAt: string };
-export type Schedule = { id: number; videoId: number; platform: string; date: string; slot: string; status: string; note: string; postedAt: string | null };
-export type Payment = { id: number; userId: number; method: string; orderId: string; plan: string; amount: number; status: string; payUrl: string; rawNotification: string; createdAt: string; paidAt: string | null };
+export type Video = { id: number; productId: number; slot: string; date: string; hook: string; script: string; narration: string; caption: string; hashtags: string; contentHash: string; filePath: string; width: number; height: number; durationSec: number; qcResult: string; status: string; renderNote: string; createdAt: string; creditLotId?: number | null; creditReturned?: boolean };
+export type Schedule = { id: number; videoId: number; platform: string; date: string; slot: string; status: string; note: string; postedAt: string | null; cancelledAt?: string | null; cancelReason?: string };
+export type Payment = { id: number; userId: number; method: string; orderId: string; plan: string; amount: number; status: string; payUrl: string; rawNotification: string; createdAt: string; paidAt: string | null; creditsGranted?: number; creditsPulled?: number; refundedAmount?: number; reference?: string };
 export type AuditLog = { id: number; userId: number | null; action: string; detail: string; createdAt: string };
+/** Lot kredit: kredit yang lahir dari satu pembayaran/aktivasi, supaya refund
+ * hanya menarik sisa yang belum terpakai dari pembayaran itu (snapshot). */
+export type CreditLot = { id: number; source: string; paymentId: number | null; plan: string; granted: number; remaining: number; createdAt: string };
+/** Dokumen pembalik (standar pembalikan transaksi): batal/refund tidak menghapus
+ * dokumen asal, melainkan membuat dokumen baru bertanggal baru yang terhubung. */
+export type Reversal = { id: number; code: string; kind: string; paymentId: number | null; orderId: string; scheduleId: number | null; amount: number; creditsPulled: number; creditsReturned: number; reason: string; actorId: number | null; actorName: string; approvedBy: string; createdAt: string };
 
 export type Store = {
   users: User[];
@@ -36,8 +42,10 @@ export type Store = {
   videos: Video[];
   schedules: Schedule[];
   credits: { userId: number; balance: number };
-  subscription: { userId: number; plan: PlanId; status: string; startsAt: string; endsAt: string | null };
+  subscription: { userId: number; plan: PlanId; status: string; startsAt: string; endsAt: string | null; sourcePaymentId?: number | null };
   payments: Payment[];
+  creditLots: CreditLot[];
+  reversals: Reversal[];
   auditLogs: AuditLog[];
   settings: Record<string, string>;
   seq: Record<string, number>;
@@ -105,11 +113,13 @@ function seedStore(): Store {
     videos: [],
     schedules: [],
     credits: { userId: 1, balance: PLANS.trial.credits },
-    subscription: { userId: 1, plan: "trial", status: "aktif", startsAt: now.toISOString(), endsAt: ends.toISOString() },
+    subscription: { userId: 1, plan: "trial", status: "aktif", startsAt: now.toISOString(), endsAt: ends.toISOString(), sourcePaymentId: null },
     payments: [],
+    creditLots: [{ id: 1, source: "trial", paymentId: null, plan: "trial", granted: PLANS.trial.credits, remaining: PLANS.trial.credits, createdAt: now.toISOString() }],
+    reversals: [],
     auditLogs: [{ id: 1, userId: 1, action: "seed", detail: "Data awal AutoPostKu dibuat (produk demo SupaRasa, trial 7 hari).", createdAt: now.toISOString() }],
-    settings: { mayar_link: "" },
-    seq: { user: 2, account: 3, product: 4, basket: 4, video: 1, schedule: 1, payment: 1, audit: 2 },
+    settings: { mayar_link: "", refund_approval_threshold: "200000" },
+    seq: { user: 2, account: 3, product: 4, basket: 4, video: 1, schedule: 1, payment: 1, audit: 2, lot: 2, reversal: 1 },
   };
 }
 
@@ -153,6 +163,28 @@ async function ensureAppStoreTable(sql: NeonQueryFunction<false, false>): Promis
   return ensureTablePromise;
 }
 
+/**
+ * Data live lama belum punya creditLots/reversals. Lengkapi di memori setiap
+ * dibaca (tanpa mengubah arti data lama): saldo kredit yang sudah ada jadi
+ * satu lot "saldo_awal", supaya pemakaian/refund berikutnya tercatat per lot.
+ * Tersimpan permanen pada saveStore berikutnya.
+ */
+export function ensureStoreShape(s: Store): Store {
+  if (!Array.isArray(s.creditLots)) s.creditLots = [];
+  if (!Array.isArray(s.reversals)) s.reversals = [];
+  if (!s.settings) s.settings = {};
+  if (s.settings.refund_approval_threshold === undefined) s.settings.refund_approval_threshold = "200000";
+  if (!s.seq) s.seq = {};
+  if (!s.seq.lot) s.seq.lot = s.creditLots.reduce((m, l) => Math.max(m, l.id), 0) + 1;
+  if (!s.seq.reversal) s.seq.reversal = s.reversals.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+  const lotSum = s.creditLots.reduce((a, l) => a + l.remaining, 0);
+  if (s.credits.balance > lotSum) {
+    // Saldo lama yang belum tercatat lot-nya (atau selisih warisan).
+    s.creditLots.push({ id: s.seq.lot++, source: "saldo_awal", paymentId: null, plan: s.subscription?.plan ?? "trial", granted: s.credits.balance - lotSum, remaining: s.credits.balance - lotSum, createdAt: new Date().toISOString() });
+  }
+  return s;
+}
+
 function getStoreFromFile(): Store {
   fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
   if (!fs.existsSync(STORE_PATH)) {
@@ -160,7 +192,7 @@ function getStoreFromFile(): Store {
     saveStoreToFile(s);
     return s;
   }
-  return JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as Store;
+  return ensureStoreShape(JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as Store);
 }
 
 function saveStoreToFile(s: Store): void {
@@ -174,7 +206,7 @@ export async function getStore(): Promise<Store> {
 
   await ensureAppStoreTable(sql);
   const rows = (await sql`SELECT data FROM app_store WHERE id = ${APP_STORE_ID}`) as { data: Store }[];
-  if (rows.length > 0 && rows[0].data) return rows[0].data;
+  if (rows.length > 0 && rows[0].data) return ensureStoreShape(rows[0].data);
 
   // Baris masih kosong: seed otomatis. ON CONFLICT DO NOTHING menjaga dua
   // instance yang seed bersamaan tidak saling menimpa; yang kalah balapan
@@ -186,10 +218,10 @@ export async function getStore(): Promise<Store> {
     ON CONFLICT (id) DO NOTHING
     RETURNING data
   `) as { data: Store }[];
-  if (inserted.length > 0) return inserted[0].data;
+  if (inserted.length > 0) return ensureStoreShape(inserted[0].data);
 
   const reread = (await sql`SELECT data FROM app_store WHERE id = ${APP_STORE_ID}`) as { data: Store }[];
-  if (reread.length > 0 && reread[0].data) return reread[0].data;
+  if (reread.length > 0 && reread[0].data) return ensureStoreShape(reread[0].data);
   return seeded;
 }
 
@@ -210,7 +242,7 @@ export async function saveStore(s: Store): Promise<void> {
   `;
 }
 
-function nextId(s: Store, key: string): number {
+export function nextId(s: Store, key: string): number {
   const id = s.seq[key] ?? 1;
   s.seq[key] = id + 1;
   return id;
@@ -233,11 +265,43 @@ export async function getProduct(id: number): Promise<Product | undefined> {
   return (await getStore()).products.find((p) => p.id === id);
 }
 
-export function activatePlan(s: Store, plan: PlanId, orderId?: string): void {
+/** Tambah kredit sebagai lot baru yang terhubung ke pembayaran asalnya. */
+export function grantCredits(s: Store, plan: PlanId, credits: number, paymentId: number | null, source: string): CreditLot {
+  ensureStoreShape(s);
+  const lot: CreditLot = { id: nextId(s, "lot"), source, paymentId, plan, granted: credits, remaining: credits, createdAt: new Date().toISOString() };
+  s.creditLots.push(lot);
+  s.credits.balance += credits;
+  return lot;
+}
+
+/**
+ * Pakai 1 kredit render. Diambil dari lot terbaru dulu (paket yang sedang
+ * aktif), supaya sisa lot pembayaran terakhir = yang belum terpakai dari
+ * pembayaran itu dan refund menarik angka yang persis.
+ * Mengembalikan id lot asal, atau null kalau saldo kosong.
+ */
+export function consumeCredit(s: Store): number | null {
+  ensureStoreShape(s);
+  if (s.credits.balance < 1) return null;
+  for (let i = s.creditLots.length - 1; i >= 0; i--) {
+    if (s.creditLots[i].remaining > 0) {
+      s.creditLots[i].remaining -= 1;
+      s.credits.balance -= 1;
+      return s.creditLots[i].id;
+    }
+  }
+  // Saldo ada tapi lot kosong (data warisan tak sinkron): tetap kurangi saldo.
+  s.credits.balance -= 1;
+  return null;
+}
+
+export function activatePlan(s: Store, plan: PlanId, orderId?: string, paymentId?: number | null): void {
   const p = PLANS[plan];
   const now = new Date();
   const ends = new Date(now.getTime() + p.days * 24 * 3600 * 1000);
-  s.subscription = { userId: 1, plan, status: "aktif", startsAt: now.toISOString(), endsAt: ends.toISOString() };
-  s.credits = { userId: 1, balance: s.credits.balance + p.credits };
+  s.subscription = { userId: 1, plan, status: "aktif", startsAt: now.toISOString(), endsAt: ends.toISOString(), sourcePaymentId: paymentId ?? null };
+  grantCredits(s, plan, p.credits, paymentId ?? null, paymentId ? "pembayaran" : "manual");
+  const pay = paymentId ? s.payments.find((x) => x.id === paymentId) : undefined;
+  if (pay) pay.creditsGranted = p.credits; // snapshot: master berubah tidak mengubah transaksi lama
   addAudit(s, 1, "langganan_aktif", `Paket ${p.label} aktif sampai ${ends.toISOString().slice(0, 10)}${orderId ? ` (order ${orderId})` : ""}. Kredit +${p.credits}.`);
 }

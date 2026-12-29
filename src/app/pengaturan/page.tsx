@@ -1,7 +1,7 @@
 export const instant = false;
 import { requireUser } from "@/lib/auth";
 import { getStore } from "@/lib/store";
-import { saveMayarAction, changePasswordAction } from "@/app/actions";
+import { saveMayarAction, changePasswordAction, saveRefundRuleAction } from "@/app/actions";
 import ActionForm from "@/components/ActionForm";
 import { Card, PageTitle, inputCls, labelCls } from "@/components/ui";
 import { envStatus } from "@/lib/env-status";
@@ -62,6 +62,16 @@ export default async function PengaturanPage() {
           Cara mengisi: salin <code>.env.example</code> ke <code>.env.local</code>, isi kunci yang perlu,
           lalu restart <code>npm run dev</code>. Jangan commit <code>.env.local</code>.
         </p>
+      </Card>
+      <Card className="mt-4">
+        <h2 className="mb-3 text-lg font-bold">Aturan refund</h2>
+        <ActionForm action={saveRefundRuleAction} submitLabel="Simpan aturan refund">
+          <div>
+            <label htmlFor="refundApprovalThreshold" className={labelCls}>Batas approval refund besar (Rp)</label>
+            <input id="refundApprovalThreshold" name="refundApprovalThreshold" type="number" min={0} defaultValue={s.settings.refund_approval_threshold ?? "200000"} className={inputCls} />
+            <p className="mt-1 text-xs text-slate-500">Refund di atas batas ini wajib centang persetujuan Owner di pop-up refund. Isi 0 untuk tanpa approval khusus. Perubahan tercatat di audit log.</p>
+          </div>
+        </ActionForm>
       </Card>
     </div>
   );

@@ -4,7 +4,8 @@ import fs from "fs";
 import path from "path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getStore, saveStore, addAudit, getProduct, activatePlan, hashPassword, verifyPassword, type Video } from "@/lib/store";
+import { getStore, saveStore, addAudit, getProduct, consumeCredit, hashPassword, verifyPassword, type Video } from "@/lib/store";
+import { refundPayment, manualActivate, cancelSchedule } from "@/lib/reversal";
 import { login as doLogin, logout as doLogout, requireUser, getSessionUser } from "@/lib/auth";
 import { parseShopeeUrl } from "@/lib/shopee";
 import { generateContent } from "@/lib/generator";
@@ -204,7 +205,7 @@ async function createOneVideo(userId: number, productId: number, date: string, s
     v.qcResult = JSON.stringify(rendered.qc);
     v.status = "siap";
     v.renderNote = rendered.note;
-    s2.credits.balance -= 1;
+    v.creditLotId = consumeCredit(s2);
     addAudit(s2, userId, "video_buat", `Video #${id} "${product.name}" slot ${slot} ${date} siap (1080x1920, 10 dtk). Kredit -1, sisa ${s2.credits.balance}.`);
     await saveStore(s2);
     return { ok: true, message: `Video #${id} siap — ${rendered.note}`, videoId: id };
@@ -268,7 +269,7 @@ export async function markPostedAction(form: FormData) {
   const id = Number(form.get("id"));
   const s = await getStore();
   const sch = s.schedules.find((x) => x.id === id);
-  if (!sch) return;
+  if (!sch || sch.status === "batal" || sch.status === "tayang") return;
   sch.status = "tayang";
   sch.postedAt = new Date().toISOString();
   sch.note = "Ditandai sudah tayang secara manual oleh pengguna.";
@@ -311,14 +312,66 @@ export async function saveMayarAction(_prev: { error?: string; ok?: string } | n
   return { ok: "Link Mayar tersimpan." };
 }
 
-export async function manualActivateAction(form: FormData) {
+export async function manualActivateAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
   // Dipakai saat pembayaran manual (transfer) sudah diverifikasi admin.
-  // BUKAN jalan pintas: hanya mengaktifkan paket, dicatat di audit log.
-  await requireUser();
+  // Membuat dokumen pembayaran manual lunas (bisa dibatalkan bila salah
+  // catat) dan menolak aktivasi kedua paket yang sama yang masih aktif.
+  const user = await requireUser();
   const plan = String(form.get("plan") || "reguler") as PlanId;
+  const reference = String(form.get("reference") || "");
   const s = await getStore();
-  activatePlan(s, plan);
+  const r = manualActivate(s, plan, { reference, actor: { id: user.id, name: user.name } });
+  if (!r.ok) return { error: r.error };
   await saveStore(s);
   revalidatePath("/pembayaran");
   revalidatePath("/");
+  return { ok: r.message };
+}
+
+export async function refundPaymentAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
+  const user = await requireUser();
+  const paymentId = Number(form.get("paymentId"));
+  const amountRaw = form.get("amount");
+  const s = await getStore();
+  const r = refundPayment(s, paymentId, {
+    amount: amountRaw === null || amountRaw === "" ? undefined : Number(amountRaw),
+    reason: String(form.get("reason") || ""),
+    actor: { id: user.id, name: user.name },
+    approvedLarge: String(form.get("approvedLarge") || "") === "1",
+  });
+  if (!r.ok) return { error: r.error };
+  await saveStore(s);
+  revalidatePath("/pembayaran");
+  revalidatePath("/");
+  return { ok: r.message };
+}
+
+export async function cancelScheduleAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
+  const user = await requireUser();
+  const scheduleId = Number(form.get("scheduleId"));
+  const s = await getStore();
+  const r = cancelSchedule(s, scheduleId, {
+    reason: String(form.get("reason") || ""),
+    actor: { id: user.id, name: user.name },
+  });
+  if (!r.ok) return { error: r.error };
+  await saveStore(s);
+  revalidatePath("/jadwal");
+  revalidatePath("/");
+  return { ok: r.message };
+}
+
+export async function saveRefundRuleAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
+  const user = await requireUser();
+  const raw = String(form.get("refundApprovalThreshold") || "").trim();
+  const value = parseInt(raw, 10);
+  if (!Number.isFinite(value) || value < 0) return { error: "Batas approval refund harus angka Rp0 atau lebih (0 = tanpa approval khusus)." };
+  const s = await getStore();
+  const old = s.settings.refund_approval_threshold ?? "200000";
+  s.settings.refund_approval_threshold = String(value);
+  addAudit(s, user.id, "pengaturan_refund", `Batas approval refund diubah ${old} → ${value} oleh ${user.name}.`);
+  await saveStore(s);
+  revalidatePath("/pengaturan");
+  revalidatePath("/pembayaran");
+  return { ok: `Batas approval refund tersimpan: Rp${value.toLocaleString("id-ID")}.` };
 }

@@ -1,7 +1,8 @@
 export const instant = false;
 import { requireUser } from "@/lib/auth";
 import { getStore } from "@/lib/store";
-import { autoScheduleTodayAction, markPostedAction } from "@/app/actions";
+import { autoScheduleTodayAction, markPostedAction, cancelScheduleAction } from "@/app/actions";
+import ReversalButton from "@/components/ReversalButton";
 import ActionForm from "@/components/ActionForm";
 import { Card, PageTitle, StatusBadge, inputCls, labelCls, Money } from "@/components/ui";
 import { SLOTS, formatDate, todayIso } from "@/lib/format";
@@ -71,13 +72,25 @@ export default async function JadwalPage() {
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <StatusBadge status={sch.status} />
-                  {sch.status !== "tayang" && (
+                  {sch.status !== "tayang" && sch.status !== "batal" && (
                     <form action={markPostedAction}>
                       <input type="hidden" name="id" value={sch.id} />
                       <button type="submit" className="rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800">
                         Tandai sudah tayang
                       </button>
                     </form>
+                  )}
+                  {sch.status === "terjadwal" && (
+                    <ReversalButton
+                      label="Batalkan jadwal"
+                      title={`Batalkan jadwal ${sch.platform === "shopee" ? "Shopee Video" : "TikTok"} ${sch.date} ${sch.slot}`}
+                      action={cancelScheduleAction}
+                      hidden={{ scheduleId: String(sch.id) }}
+                      summary={[
+                        "Status jadwal jadi BATAL, history tetap terbaca (tidak dihapus).",
+                        "Kredit render (1 per video) kembali hanya bila semua jadwal video ini batal dan belum ada yang tayang — satu kali.",
+                      ]}
+                    />
                   )}
                 </div>
               </li>

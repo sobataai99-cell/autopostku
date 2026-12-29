@@ -1,7 +1,10 @@
 export const instant = false;
 import { requireUser } from "@/lib/auth";
 import { getStore } from "@/lib/store";
-import { manualActivateAction } from "@/app/actions";
+import { manualActivateAction, refundPaymentAction } from "@/app/actions";
+import ActionForm from "@/components/ActionForm";
+import ReversalButton from "@/components/ReversalButton";
+import { refundApprovalThreshold, refundableAmount } from "@/lib/reversal";
 import BayarButton from "@/components/BayarButton";
 import { Card, PageTitle, StatusBadge, Money } from "@/components/ui";
 import { PLANS, type PlanId } from "@/lib/seed-data";
@@ -15,6 +18,7 @@ export default async function PembayaranPage() {
   const configured = midtransConfigured();
   const mayar = s.settings.mayar_link || process.env.MAYAR_LINK || "";
   const plans: PlanId[] = ["trial", "reguler", "pro"];
+  const approvalThreshold = refundApprovalThreshold(s);
 
   return (
     <div>
@@ -67,31 +71,74 @@ export default async function PembayaranPage() {
         ) : (
           <p className="text-sm text-slate-500">Link Mayar belum diisi. Isi di Pengaturan — dipakai kalau Midtrans belum aktif.</p>
         )}
-        <form action={manualActivateAction} className="mt-4 flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="plan" className="mb-1 block text-xs font-semibold tracking-wide text-slate-500 uppercase">Aktivasi manual (admin, setelah transfer terverifikasi)</label>
-            <select id="plan" name="plan" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="reguler">Reguler — Rp149.000 / 30 hari</option>
-              <option value="pro">Pro — Rp299.000 / 30 hari</option>
-            </select>
-          </div>
-          <button type="submit" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-blue-100">Aktifkan manual</button>
-        </form>
+        <div className="mt-4">
+          <ActionForm action={manualActivateAction} submitLabel="Aktifkan manual">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label htmlFor="plan" className="mb-1 block text-xs font-semibold tracking-wide text-slate-500 uppercase">Aktivasi manual (admin, setelah transfer terverifikasi)</label>
+                <select id="plan" name="plan" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="reguler">Reguler — Rp149.000 / 30 hari</option>
+                  <option value="pro">Pro — Rp299.000 / 30 hari</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="reference" className="mb-1 block text-xs font-semibold tracking-wide text-slate-500 uppercase">Referensi bukti transfer (opsional)</label>
+                <input id="reference" name="reference" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" placeholder="mis. TRF-12345" />
+              </div>
+            </div>
+            <p className="text-xs text-slate-500">Aktivasi membuat dokumen pembayaran manual yang bisa dibatalkan bila salah catat. Aktivasi kedua paket yang sama yang masih aktif ditolak agar kredit tidak dobel.</p>
+          </ActionForm>
+        </div>
       </Card>
 
       <Card className="mt-4">
         <h2 className="mb-3 text-lg font-bold">Riwayat pembayaran ({s.payments.length})</h2>
         {s.payments.length === 0 && <p className="text-sm text-slate-500">Belum ada pembayaran.</p>}
         <ul className="divide-y divide-slate-100">
-          {s.payments.map((pay) => (
-            <li key={pay.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+          {s.payments.map((pay) => {
+            const docs = (s.reversals ?? []).filter((r) => r.paymentId === pay.id);
+            const sisa = refundableAmount(pay);
+            const lot = (s.creditLots ?? []).find((l) => l.paymentId === pay.id);
+            const canReverse = pay.status === "lunas" || pay.status === "refund_sebagian" || pay.status === "menunggu";
+            return (
+            <li key={pay.id} className="flex flex-wrap items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
               <div>
                 <p className="text-sm font-semibold">{pay.orderId} — {pay.plan} — <Money value={pay.amount} /></p>
-                <p className="text-xs text-slate-500">{pay.method} · dibuat {new Date(pay.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+                <p className="text-xs text-slate-500">{pay.method}{pay.reference ? ` · ref ${pay.reference}` : ""} · dibuat {new Date(pay.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+                {(pay.refundedAmount ?? 0) > 0 && (
+                  <p className="text-xs text-slate-500">Sudah direfund <Money value={pay.refundedAmount ?? 0} /> · sisa bisa direfund <Money value={sisa} /> · kredit ditarik {pay.creditsPulled ?? 0}</p>
+                )}
+                {docs.map((d) => (
+                  <p key={d.id} className="text-xs text-red-700">{d.code} · {new Date(d.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB · {d.actorName} · {d.reason}{d.amount > 0 ? <> · <Money value={d.amount} /></> : ""}{d.creditsPulled > 0 ? ` · kredit ditarik ${d.creditsPulled}` : ""}</p>
+                ))}
               </div>
-              <StatusBadge status={pay.status} />
+              <div className="flex flex-col items-end gap-2">
+                <StatusBadge status={pay.status} />
+                {canReverse && (
+                  <ReversalButton
+                    label={pay.method === "manual" || pay.status === "menunggu" ? "Batalkan" : "Refund"}
+                    title={pay.method === "manual" ? `Batalkan pembayaran manual ${pay.orderId}` : pay.status === "menunggu" ? `Batalkan order ${pay.orderId}` : `Refund ${pay.orderId}`}
+                    action={refundPaymentAction}
+                    hidden={{ paymentId: String(pay.id) }}
+                    amountDefault={pay.method !== "manual" && pay.status !== "menunggu" ? sisa : undefined}
+                    approvalThreshold={approvalThreshold}
+                    summary={
+                      pay.status === "menunggu"
+                        ? [`Order ${pay.orderId} (${pay.plan}) belum lunas — dibatalkan sebagai dokumen pembalik, history tetap terbaca.`, "Paket dan kredit tidak berubah karena belum pernah aktif dari order ini."]
+                        : [
+                            `Dokumen pembalik terhubung ke ${pay.orderId}; pembayaran asal tetap terbaca di history.`,
+                            `Sisa yang bisa direfund: Rp${sisa.toLocaleString("id-ID")} (batas kumulatif, tidak bisa melebihi).`,
+                            `Kredit belum terpakai dari pembayaran ini: ${lot ? lot.remaining : "—"} — ditarik sebanding nominal, refund penuh menarik seluruh sisanya.`,
+                            "Refund penuh membatalkan paket bila paket aktif lahir dari pembayaran ini.",
+                            "Uang dikembalikan mengikuti cara bayar asal di luar aplikasi.",
+                          ]
+                    }
+                  />
+                )}
+              </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </Card>
     </div>
