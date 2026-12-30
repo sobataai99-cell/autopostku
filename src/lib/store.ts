@@ -248,6 +248,16 @@ export function nextId(s: Store, key: string): number {
   return id;
 }
 
+/**
+ * Link Mayar efektif: isian Pengaturan menang; env MAYAR_LINK hanya fallback
+ * selama pengguna belum pernah mengosongkan dari Pengaturan
+ * (mayar_link_disabled = "1" mematikan fallback env juga).
+ */
+export function mayarLink(s: Store): string {
+  if (s.settings?.mayar_link_disabled === "1") return "";
+  return s.settings?.mayar_link || process.env.MAYAR_LINK || "";
+}
+
 export function addAudit(s: Store, userId: number | null, action: string, detail: string): void {
   s.auditLogs.unshift({ id: nextId(s, "audit"), userId, action, detail, createdAt: new Date().toISOString() });
   s.auditLogs = s.auditLogs.slice(0, 200);

@@ -50,15 +50,26 @@ export async function changePasswordAction(_prev: { error?: string; ok?: string 
 export async function addProductAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
   const user = await requireUser();
   const name = String(form.get("name") || "").trim();
-  const price = Math.max(0, parseInt(String(form.get("price") || "0"), 10) || 0);
+  // Number(), bukan parseInt(): input type=number bisa mengirim notasi
+  // ilmiah ("1e5") dan parseInt("1e5") = 1 — harga tersimpan Rp1 diam-diam.
+  const priceRaw = String(form.get("price") || "").trim();
+  const price = priceRaw === "" ? 0 : Number(priceRaw);
   const source = String(form.get("source") || "manual");
   const productUrl = String(form.get("productUrl") || "").trim();
   const photoUrl = String(form.get("photoUrl") || "").trim();
-  const commission = Math.max(0, parseInt(String(form.get("commission") || "0"), 10) || 0);
+  const commissionRaw = String(form.get("commission") || "").trim();
+  const commission = commissionRaw === "" ? 0 : Number(commissionRaw);
   if (!name) return { error: "Nama produk wajib diisi." };
+  if (!Number.isFinite(price) || price < 0) return { error: "Harga harus angka Rp0 atau lebih." };
+  if (!Number.isFinite(commission) || commission < 0 || commission > 100) return { error: "Komisi affiliate harus angka 0–100 (%)." };
   const parsed = productUrl ? parseShopeeUrl(productUrl) : null;
   if (productUrl && source === "shopee" && !parsed) {
     return { error: "Link Shopee tidak dikenali. Tempel link panjang (…-i.<shopid>.<itemid> atau /product/<shopid>/<itemid>). Link pendek shope.ee tidak bisa di-parse." };
+  }
+  const manualItemId = String(form.get("shopeeItemId") || "").trim();
+  if (parsed && manualItemId && manualItemId !== parsed.itemId) {
+    // Jangan diam-diam membuang isian manual: pengguna harus memilih salah satu.
+    return { error: `Shopee Item ID manual (${manualItemId}) berbeda dari Item ID di link (${parsed.itemId}). Kosongkan salah satu, lalu simpan lagi.` };
   }
   const s = await getStore();
   const id = s.seq.product++;
@@ -66,13 +77,13 @@ export async function addProductAction(_prev: { error?: string; ok?: string } | 
     id,
     source,
     name,
-    price,
+    price: Math.round(price),
     photoUrl,
     productUrl,
     shopId: parsed?.shopId ?? String(form.get("shopId") || ""),
-    shopeeItemId: parsed?.itemId ?? String(form.get("shopeeItemId") || ""),
-    tiktokProductId: String(form.get("tiktokProductId") || ""),
-    commissionPercent: commission,
+    shopeeItemId: parsed?.itemId ?? manualItemId,
+    tiktokProductId: String(form.get("tiktokProductId") || "").trim(),
+    commissionPercent: Math.round(commission),
     active: true,
     isExample: false,
   };
@@ -305,11 +316,15 @@ export async function saveMayarAction(_prev: { error?: string; ok?: string } | n
   if (link && !/^https:\/\//.test(link)) return { error: "Link Mayar harus diawali https://" };
   const s = await getStore();
   s.settings.mayar_link = link;
-  addAudit(s, user.id, "pengaturan_mayar", link ? "Link Mayar fallback disimpan." : "Link Mayar fallback dikosongkan.");
+  // Mengosongkan dari Pengaturan harus benar-benar mematikan fallback,
+  // termasuk MAYAR_LINK dari env — tanpa penanda ini halaman memakai
+  // settings || env sehingga link env muncul lagi sesudah dikosongkan.
+  s.settings.mayar_link_disabled = link ? "0" : "1";
+  addAudit(s, user.id, "pengaturan_mayar", link ? "Link Mayar fallback disimpan." : "Link Mayar fallback dikosongkan (fallback env ikut dimatikan).");
   await saveStore(s);
   revalidatePath("/pengaturan");
   revalidatePath("/pembayaran");
-  return { ok: "Link Mayar tersimpan." };
+  return { ok: link ? "Link Mayar tersimpan." : "Link Mayar dikosongkan. Halaman Pembayaran tidak lagi menampilkan link Mayar." };
 }
 
 export async function manualActivateAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
@@ -318,7 +333,7 @@ export async function manualActivateAction(_prev: { error?: string; ok?: string 
   // catat) dan menolak aktivasi kedua paket yang sama yang masih aktif.
   const user = await requireUser();
   const plan = String(form.get("plan") || "reguler") as PlanId;
-  const reference = String(form.get("reference") || "");
+  const reference = String(form.get("reference") || "").trim();
   const s = await getStore();
   const r = manualActivate(s, plan, { reference, actor: { id: user.id, name: user.name } });
   if (!r.ok) return { error: r.error };
@@ -364,7 +379,9 @@ export async function cancelScheduleAction(_prev: { error?: string; ok?: string 
 export async function saveRefundRuleAction(_prev: { error?: string; ok?: string } | null, form: FormData) {
   const user = await requireUser();
   const raw = String(form.get("refundApprovalThreshold") || "").trim();
-  const value = parseInt(raw, 10);
+  // Number(), bukan parseInt(): "1e6" dari input type=number harus jadi
+  // 1000000, bukan 1.
+  const value = raw === "" ? NaN : Math.round(Number(raw));
   if (!Number.isFinite(value) || value < 0) return { error: "Batas approval refund harus angka Rp0 atau lebih (0 = tanpa approval khusus)." };
   const s = await getStore();
   const old = s.settings.refund_approval_threshold ?? "200000";

@@ -15,7 +15,7 @@ export type Actor = { id: number | null; name: string };
 export type ReversalResult = { ok: boolean; error?: string; message?: string; reversal?: Reversal };
 
 export function refundApprovalThreshold(s: Store): number {
-  const n = parseInt(String(s.settings?.refund_approval_threshold ?? "200000"), 10);
+  const n = Number(String(s.settings?.refund_approval_threshold ?? "200000"));
   return Number.isFinite(n) && n >= 0 ? n : 200000;
 }
 

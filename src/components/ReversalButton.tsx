@@ -44,7 +44,8 @@ export default function ReversalButton({
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
 
-  const amountNum = parseInt(amount || "0", 10) || 0;
+  // Number(), bukan parseInt(): "1e5" dari input type=number = 100000, bukan 1.
+  const amountNum = Math.round(Number(amount) || 0);
   const needsApproval = approvalThreshold !== undefined && approvalThreshold > 0 && amountNum > approvalThreshold;
 
   async function submit() {

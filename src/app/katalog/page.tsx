@@ -99,6 +99,8 @@ export default async function KatalogPage({ searchParams }: { searchParams: Prom
                 <p className="text-xs">
                   {p.productUrl ? <a href={shopeeProductUrl(p.shopId, p.shopeeItemId) || p.productUrl} target="_blank" rel="noreferrer" className="font-semibold text-blue-800 underline">Buka di Shopee</a> : "Tanpa link produk"}
                   {" · "}
+                  {p.photoUrl ? <a href={p.photoUrl} target="_blank" rel="noreferrer" className="font-semibold text-blue-800 underline">Foto produk</a> : "Tanpa URL foto"}
+                  {" · "}
                   <Link href="/keranjang" className="font-semibold text-blue-800 underline">Atur keranjang</Link>
                 </p>
               </div>

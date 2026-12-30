@@ -9,8 +9,20 @@ import { Card, PageTitle, inputCls, labelCls, Money } from "@/components/ui";
 export default async function KeranjangPage() {
   await requireUser();
   const s = await getStore();
-  const shopeeOptions = s.products.filter((p) => p.shopeeItemId);
-  const tiktokOptions = s.products.filter((p) => p.tiktokProductId);
+  // Opsi dropdown dari katalog, didedupe per ID (dua produk bisa berbagi ID).
+  const dedupe = (rows: { value: string; label: string }[]) => {
+    const seen = new Set<string>();
+    return rows.filter((r) => (seen.has(r.value) ? false : (seen.add(r.value), true)));
+  };
+  const shopeeOptions = dedupe(s.products.filter((p) => p.shopeeItemId).map((p) => ({ value: p.shopeeItemId, label: `${p.shopeeItemId} — ${p.name}` })));
+  const tiktokOptions = dedupe(s.products.filter((p) => p.tiktokProductId).map((p) => ({ value: p.tiktokProductId, label: `${p.tiktokProductId} — ${p.name}` })));
+  // Nilai keranjang yang sudah tersimpan WAJIB selalu ada sebagai opsi,
+  // walaupun produk sumber ID-nya sudah dihapus dari katalog. Tanpa ini
+  // dropdown tampil kosong dan klik Simpan menghapus nilai tersimpan.
+  const withSaved = (options: { value: string; label: string }[], saved?: string) =>
+    saved && !options.some((o) => o.value === saved)
+      ? [{ value: saved, label: `${saved} — tersimpan (produk sumber ID sudah tidak di katalog)` }, ...options]
+      : options;
 
   return (
     <div>
@@ -35,8 +47,8 @@ export default async function KeranjangPage() {
                       <label className={labelCls} htmlFor={`shopee-${p.id}`}>Keranjang Oranye — Shopee Item ID</label>
                       <select id={`shopee-${p.id}`} name="shopeeItemId" defaultValue={b?.shopeeItemId ?? ""} className={inputCls}>
                         <option value="">— Belum dipilih —</option>
-                        {shopeeOptions.map((o) => (
-                          <option key={o.id} value={o.shopeeItemId}>{o.shopeeItemId} — {o.name}</option>
+                        {withSaved(shopeeOptions, b?.shopeeItemId).map((o) => (
+                          <option key={o.value} value={o.value}>{o.label}</option>
                         ))}
                       </select>
                     </div>
@@ -44,8 +56,8 @@ export default async function KeranjangPage() {
                       <label className={labelCls} htmlFor={`tiktok-${p.id}`}>Keranjang Kuning — TikTok Product ID</label>
                       <select id={`tiktok-${p.id}`} name="tiktokProductId" defaultValue={b?.tiktokProductId ?? ""} className={inputCls}>
                         <option value="">— Belum dipilih —</option>
-                        {tiktokOptions.map((o) => (
-                          <option key={o.id} value={o.tiktokProductId}>{o.tiktokProductId} — {o.name}</option>
+                        {withSaved(tiktokOptions, b?.tiktokProductId).map((o) => (
+                          <option key={o.value} value={o.value}>{o.label}</option>
                         ))}
                       </select>
                     </div>

@@ -1,6 +1,6 @@
 export const instant = false;
 import { requireUser } from "@/lib/auth";
-import { getStore } from "@/lib/store";
+import { getStore, mayarLink } from "@/lib/store";
 import { saveMayarAction, changePasswordAction, saveRefundRuleAction } from "@/app/actions";
 import ActionForm from "@/components/ActionForm";
 import { Card, PageTitle, inputCls, labelCls } from "@/components/ui";
@@ -39,8 +39,8 @@ export default async function PengaturanPage() {
         <ActionForm action={saveMayarAction} submitLabel="Simpan link Mayar">
           <div>
             <label htmlFor="mayarLink" className={labelCls}>Link Mayar (payment link)</label>
-            <input id="mayarLink" name="mayarLink" defaultValue={s.settings.mayar_link || process.env.MAYAR_LINK || ""} className={inputCls} placeholder="https://mayar.id/…" />
-            <p className="mt-1 text-xs text-slate-500">Dipakai di halaman Pembayaran kalau Midtrans belum dikonfigurasi. Kosongkan kalau tidak dipakai.</p>
+            <input id="mayarLink" name="mayarLink" defaultValue={mayarLink(s)} className={inputCls} placeholder="https://mayar.id/…" />
+            <p className="mt-1 text-xs text-slate-500">Dipakai di halaman Pembayaran kalau Midtrans belum dikonfigurasi. Kosongkan lalu Simpan untuk mematikan link Mayar sepenuhnya.</p>
           </div>
         </ActionForm>
       </Card>

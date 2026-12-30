@@ -1,6 +1,6 @@
 export const instant = false;
 import { requireUser } from "@/lib/auth";
-import { getStore } from "@/lib/store";
+import { getStore, mayarLink } from "@/lib/store";
 import { manualActivateAction, refundPaymentAction } from "@/app/actions";
 import ActionForm from "@/components/ActionForm";
 import ReversalButton from "@/components/ReversalButton";
@@ -16,7 +16,7 @@ export default async function PembayaranPage() {
   await requireUser();
   const s = await getStore();
   const configured = midtransConfigured();
-  const mayar = s.settings.mayar_link || process.env.MAYAR_LINK || "";
+  const mayar = mayarLink(s);
   const plans: PlanId[] = ["trial", "reguler", "pro"];
   const approvalThreshold = refundApprovalThreshold(s);
 
