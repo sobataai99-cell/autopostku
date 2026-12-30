@@ -5,6 +5,7 @@ import { saveMayarAction, changePasswordAction, saveRefundRuleAction } from "@/a
 import ActionForm from "@/components/ActionForm";
 import { Card, PageTitle, inputCls, labelCls } from "@/components/ui";
 import { envStatus } from "@/lib/env-status";
+import PasswordInput from "@/components/PasswordInput";
 
 
 export default async function PengaturanPage() {
@@ -20,16 +21,16 @@ export default async function PengaturanPage() {
         <ActionForm action={changePasswordAction} submitLabel="Simpan">
           <div>
             <label htmlFor="currentPassword" className={labelCls}>Kata sandi saat ini</label>
-            <input id="currentPassword" name="currentPassword" type="password" required autoComplete="current-password" className={inputCls} placeholder="Kata sandi yang sekarang dipakai login" />
+            <PasswordInput id="currentPassword" name="currentPassword" required autoComplete="current-password" placeholder="Kata sandi yang sekarang dipakai login" />
           </div>
           <div>
             <label htmlFor="newPassword" className={labelCls}>Kata sandi baru</label>
-            <input id="newPassword" name="newPassword" type="password" required minLength={8} autoComplete="new-password" className={inputCls} placeholder="Minimal 8 karakter" />
+            <PasswordInput id="newPassword" name="newPassword" required minLength={8} autoComplete="new-password" placeholder="Minimal 8 karakter" />
             <p className="mt-1 text-xs text-slate-500">Minimal 8 karakter. Pakai yang mudah Amir ingat, tapi sulit ditebak orang lain.</p>
           </div>
           <div>
             <label htmlFor="confirmPassword" className={labelCls}>Ulangi kata sandi baru</label>
-            <input id="confirmPassword" name="confirmPassword" type="password" required minLength={8} autoComplete="new-password" className={inputCls} placeholder="Ketik ulang kata sandi baru" />
+            <PasswordInput id="confirmPassword" name="confirmPassword" required minLength={8} autoComplete="new-password" placeholder="Ketik ulang kata sandi baru" />
           </div>
         </ActionForm>
       </Card>

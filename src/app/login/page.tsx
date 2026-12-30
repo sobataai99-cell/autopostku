@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { loginAction } from "@/app/actions";
 import { Card, btnPrimary, inputCls, labelCls } from "@/components/ui";
+import PasswordInput from "@/components/PasswordInput";
 
 export default function LoginPage() {
   const [state, action, pending] = useActionState(loginAction, null);
@@ -22,7 +23,7 @@ export default function LoginPage() {
           </div>
           <div>
             <label htmlFor="password" className={labelCls}>Kata sandi</label>
-            <input id="password" name="password" type="password" autoComplete="current-password" required className={inputCls} placeholder="••••••••" />
+            <PasswordInput id="password" name="password" autoComplete="current-password" required placeholder="••••••••" />
           </div>
           {state?.error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{state.error}</p>}
           <button type="submit" disabled={pending} className={`${btnPrimary} w-full py-2.5`}>
