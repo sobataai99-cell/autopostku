@@ -27,7 +27,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
       <Sidebar username={user.username} />
       <div className="min-w-0 flex-1 pt-14 lg:pt-0">
         <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">{children}</main>
-        <footer className="mx-auto w-full max-w-6xl px-4 pb-8 text-xs leading-relaxed text-slate-400 sm:px-6">
+        <footer className="print:hidden mx-auto w-full max-w-6xl px-4 pb-8 text-xs leading-relaxed text-slate-400 sm:px-6">
           AutoPostKu — Tahap 1, self-use. Posting otomatis penuh menunggu koneksi API resmi Shopee &amp;
           TikTok; antrean Tahap 1 disiapkan untuk diunduh dan ditandai tayang manual. Komisi affiliate
           dibayar oleh Shopee / TikTok, bukan oleh aplikasi ini. by Rancang Alur.
